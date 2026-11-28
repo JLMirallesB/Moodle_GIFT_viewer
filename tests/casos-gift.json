@@ -1,0 +1,2406 @@
+{
+  "version": 1,
+  "descripcion": "Casos de prueba de GIFT y mlang con lo que hace Moodle en cada uno. Los usa el visor (tests/run-tests.mjs) y servirá para el validador en Python de la skill moodle-aules.",
+  "referencia": "Moodle rama main a 28/11/2026: public/question/format/gift/format.php (readquestion), public/question/format.php (readquestions, importprocess), public/lib/questionlib.php (match_grade_options), public/question/engine/bank.php (fracciones), question/type/*/questiontype.php (save_question_options), filter/multilang y filter_multilang2 (iarenaza, master). Leído del código, no probado en una instancia real.",
+  "formato": {
+    "casos": "gift: texto del archivo (cadena, o lista de líneas que se unen con \\n). esperado.importacion.resultado: completa | ninguna (con «parar si hay error», lo predeterminado) | parcial (se detiene; importadas = preguntas reales importadas antes de parar). esperado.preguntas: una entrada por cada bloque que Moodle lee como pregunta, categoría o error, en orden (los bloques solo de comentarios no cuentan). Solo se comparan las claves que aparecen; warnings se compara siempre (si falta, no se espera ninguno). Los textos son los que Moodle guarda: sin escapes y sin la marca [formato]. fraction en tanto por uno (0.5 = 50 %). En numéricas, answer y tolerance se comparan como números salvo «*».",
+    "mlang": "modo: multilang2 ({mlang xx}) o nucleo (<span lang=\"xx\" class=\"multilang\">). idioma: el del usuario en Moodle. resultado: lo que ve. Idiomas padre: ca_valencia → ca (multilang2 sin en; el núcleo añade en y luego el primer bloque).",
+    "edicion_mlang": "Cambiar el texto de un idioma. resultado null: ese texto no se puede editar por idiomas (hay que editarlo entero).",
+    "url": "fragmento: lo que va tras #gift= en la URL del visor (base64url sin relleno de zlib.compress del texto en UTF-8, como hace Python). gift: el texto que debe salir."
+  },
+  "avisos": {
+    "errores": {
+      "braceerror": "Falta una llave: hay { sin } o } sin {. Moodle no importa la pregunta.",
+      "importminerror": "Faltan respuestas: opción múltiple y emparejamiento piden al menos 2.",
+      "giftmatchingformat": "En un emparejamiento, cada parte tiene que llevar ->.",
+      "giftnonumericalanswers": "La numérica no tiene ninguna respuesta.",
+      "errornotnumbers": "La tolerancia de una respuesta numérica no es un número.",
+      "invalidgradequestion": "Un porcentaje no está en la lista de Moodle; se descarta la pregunta y, con la opción por defecto, toda la importación.",
+      "fractionsnomax": "Respuesta corta sin ninguna respuesta al 100 %: error al guardar; la importación se detiene en esta pregunta.",
+      "noquestionsinfile": "El archivo no tiene ninguna pregunta."
+    },
+    "avisos": {
+      "nomatchinganswer": "Una subpregunta de emparejamiento no tiene respuesta; Moodle avisa y deja de importar las preguntas siguientes.",
+      "mc_sum_not_100": "Casillas (varias respuestas) cuyas positivas no suman 100 %: nadie podrá sacar la nota máxima.",
+      "mc_no_100": "Opción de una respuesta sin ninguna al 100 %.",
+      "match_less_3": "Emparejamiento con menos de 3 pares: se importa, pero el editor de Moodle no deja guardarlo sin añadir otro.",
+      "mlang_unescaped": "Marca {mlang} sin escapar: en GIFT hay que escribir \\{mlang xx\\}.",
+      "mlang_in_shortanswer": "Marcas multilingües en las respuestas aceptadas de una respuesta corta: se comparan literalmente y nadie acertará. Pon una respuesta por idioma.",
+      "mlang_incomplete": "Un texto con marcas multilingües no tiene versión en algún idioma que sí usa el resto del archivo.",
+      "numerical_any": "Valor numérico que no es un número: Moodle lo guarda como * y da por buena cualquier respuesta.",
+      "extra_answer_block": "Hay más de un bloque {…}: Moodle solo usa el primero y el resto queda en el texto (¿falta una línea en blanco entre preguntas?).",
+      "tf_lowercase": "V/F en minúsculas: Moodle solo reconoce T, TRUE, F y FALSE en mayúsculas; esto se importa como respuesta corta.",
+      "title_unclosed": "El título empieza por :: pero no se cierra.",
+      "weight_after_equals": "Tras = no se lee peso: la opción vale 100 % y el «%…%» queda en el texto. Usa ~%50% para crédito parcial.",
+      "empty_answer": "Hay una opción vacía; Moodle la descarta al guardar.",
+      "weight_malformed": "Una opción empieza por % pero el peso no tiene la forma %número%; queda como texto.",
+      "close_before_open": "Hay una } antes de la primera {.",
+      "numerical_partial": "Un valor del rango no es un número entero (p. ej. coma decimal): PHP solo toma la parte numérica inicial.",
+      "idnumber_duplicate": "[id:] repetido en la misma categoría: Moodle se lo quita a esta pregunta.",
+      "category_swallows": "Tras $CATEGORY falta una línea en blanco: la pregunta siguiente forma parte del nombre de la categoría y se pierde.",
+      "mlang_unbalanced": "Una marca {mlang xx} sin su {mlang} de cierre (o al revés).",
+      "numerical_negative_tolerance": "Intervalo numérico al revés (mayor..menor): la tolerancia sale negativa y nadie acierta.",
+      "shortanswer_wildcard": "Una respuesta corta que es solo * acepta cualquier texto."
+    }
+  },
+  "casos": [
+    {
+      "id": "escape-igual-en-feedback",
+      "revision": [
+        1
+      ],
+      "descripcion": "Un \\= dentro del feedback es un igual literal, no otra opción.",
+      "gift": "::Suma::¿Cuánto es 5 + 3?{=8#Bien: 5 + 3 \\= 8 ~7#No}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "multichoice",
+            "name": "Suma",
+            "questiontext": "¿Cuánto es 5 + 3?",
+            "single": true,
+            "answers": [
+              {
+                "text": "8",
+                "fraction": 1,
+                "feedback": "Bien: 5 + 3 = 8"
+              },
+              {
+                "text": "7",
+                "fraction": 0,
+                "feedback": "No"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "escape-tilde-llaves-almohadilla",
+      "revision": [
+        1
+      ],
+      "descripcion": "Los escapes \\~ \\{ \\} \\# se guardan como caracteres literales.",
+      "gift": "¿Qué significa \\~ en GIFT?{=Aproximadamente \\{más o menos\\} \\#1 ~Nada}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "multichoice",
+            "questiontext": "¿Qué significa ~ en GIFT?",
+            "answers": [
+              {
+                "text": "Aproximadamente {más o menos} #1",
+                "fraction": 1,
+                "feedback": ""
+              },
+              {
+                "text": "Nada",
+                "fraction": 0,
+                "feedback": ""
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "escape-dos-puntos-titulo",
+      "revision": [
+        17
+      ],
+      "descripcion": "Un \\: en el título es un dos puntos literal.",
+      "gift": "::Tema 1\\: armonía::¿Qué es una tríada?{=Un acorde de tres notas ~Un intervalo}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "multichoice",
+            "name": "Tema 1: armonía",
+            "questiontext": "¿Qué es una tríada?"
+          }
+        ]
+      }
+    },
+    {
+      "id": "titulo-con-dos-puntos-sin-escapar",
+      "revision": [
+        17
+      ],
+      "descripcion": "Moodle busca el siguiente «::», así que un «:» suelto en el título no lo corta.",
+      "gift": "::Tema 1: armonía::¿Qué es?{=a ~b}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "multichoice",
+            "name": "Tema 1: armonía",
+            "questiontext": "¿Qué es?"
+          }
+        ]
+      }
+    },
+    {
+      "id": "escape-salto-de-linea",
+      "revision": [
+        32
+      ],
+      "descripcion": "\\n es un salto de línea dentro del texto.",
+      "gift": "Primera línea\\nSegunda línea{T}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "truefalse",
+            "questiontext": "Primera línea\nSegunda línea",
+            "correctanswer": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "barra-escapada-antes-de-llave",
+      "revision": [
+        33
+      ],
+      "descripcion": "\\\\ es una barra literal; la llave que sigue sí abre las respuestas.",
+      "gift": "Ruta C\\:\\\\{=sí ~no}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "multichoice",
+            "questiontext": "Ruta C:\\",
+            "answers": [
+              {
+                "text": "sí",
+                "fraction": 1
+              },
+              {
+                "text": "no",
+                "fraction": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "barra-que-no-escapa",
+      "revision": [],
+      "descripcion": "Una barra delante de otra letra se queda tal cual.",
+      "gift": "Usa a\\b aquí{T}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "truefalse",
+            "questiontext": "Usa a\\b aquí"
+          }
+        ]
+      }
+    },
+    {
+      "id": "url-no-es-comentario",
+      "revision": [],
+      "descripcion": "Solo es comentario la línea que empieza por //.",
+      "gift": "Visita http://example.com y contesta.{T}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "truefalse",
+            "questiontext": "Visita http://example.com y contesta."
+          }
+        ]
+      }
+    },
+    {
+      "id": "opcion-multiple-una-linea",
+      "revision": [
+        2
+      ],
+      "descripcion": "El ejemplo de la documentación: opción múltiple en una sola línea.",
+      "gift": "Who's buried in Grant's tomb?{=Grant ~no one ~Napoleon ~Churchill ~Mother Teresa }",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "multichoice",
+            "questiontext": "Who's buried in Grant's tomb?",
+            "single": true,
+            "answers": [
+              {
+                "text": "Grant",
+                "fraction": 1
+              },
+              {
+                "text": "no one",
+                "fraction": 0
+              },
+              {
+                "text": "Napoleon",
+                "fraction": 0
+              },
+              {
+                "text": "Churchill",
+                "fraction": 0
+              },
+              {
+                "text": "Mother Teresa",
+                "fraction": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "palabra-que-falta-opcion-multiple",
+      "revision": [
+        3
+      ],
+      "descripcion": "Bloque en medio del texto con = primero: opción múltiple con hueco.",
+      "gift": "Moodle costs {=nothing ~lots of money ~a small amount} to download.",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "multichoice",
+            "name": "Moodle costs _____ to download.",
+            "questiontext": "Moodle costs _____ to download.",
+            "single": true,
+            "answers": [
+              {
+                "text": "nothing",
+                "fraction": 1
+              },
+              {
+                "text": "lots of money",
+                "fraction": 0
+              },
+              {
+                "text": "a small amount",
+                "fraction": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "palabra-que-falta-respuesta-corta",
+      "revision": [],
+      "descripcion": "Hueco de respuesta corta.",
+      "gift": "El {=gato =felino} maúlla.",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "shortanswer",
+            "questiontext": "El _____ maúlla.",
+            "answers": [
+              {
+                "text": "gato",
+                "fraction": 1
+              },
+              {
+                "text": "felino",
+                "fraction": 1
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "emparejamiento-una-linea",
+      "revision": [
+        4
+      ],
+      "descripcion": "Emparejamiento en una sola línea.",
+      "gift": "Empareja cada compositor con su país.{=Falla -> España =Debussy -> Francia =Elgar -> Inglaterra}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "match",
+            "questiontext": "Empareja cada compositor con su país.",
+            "subquestions": [
+              {
+                "text": "Falla",
+                "answer": "España"
+              },
+              {
+                "text": "Debussy",
+                "answer": "Francia"
+              },
+              {
+                "text": "Elgar",
+                "answer": "Inglaterra"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "emparejamiento-varias-lineas",
+      "revision": [],
+      "descripcion": "Emparejamiento clásico, un par por línea.",
+      "gift": [
+        "::Capitales::Relaciona.{",
+        "  =España -> Madrid",
+        "  =Francia -> París",
+        "  =Italia -> Roma",
+        "}"
+      ],
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "match",
+            "name": "Capitales",
+            "subquestions": [
+              {
+                "text": "España",
+                "answer": "Madrid"
+              },
+              {
+                "text": "Francia",
+                "answer": "París"
+              },
+              {
+                "text": "Italia",
+                "answer": "Roma"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "emparejamiento-distractor",
+      "revision": [],
+      "descripcion": "«= -> x» añade una respuesta sin pregunta (distractor).",
+      "gift": "Relaciona.{=a -> 1 =b -> 2 =c -> 3 = -> 4}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "match",
+            "subquestions": [
+              {
+                "text": "a",
+                "answer": "1"
+              },
+              {
+                "text": "b",
+                "answer": "2"
+              },
+              {
+                "text": "c",
+                "answer": "3"
+              },
+              {
+                "text": "",
+                "answer": "4"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "numerica-simple",
+      "revision": [],
+      "descripcion": "valor:tolerancia.",
+      "gift": "¿Valor de pi?{#3.14159:0.0005}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "numerical",
+            "answers": [
+              {
+                "answer": 3.14159,
+                "tolerance": 0.0005,
+                "fraction": 1,
+                "feedback": ""
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "numerica-rango",
+      "revision": [],
+      "descripcion": "min..max se guarda como centro ± mitad.",
+      "gift": "¿Valor de pi?{#3.14..3.15}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "numerical",
+            "answers": [
+              {
+                "answer": 3.145,
+                "tolerance": 0.005,
+                "fraction": 1
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "numerica-varias-una-linea",
+      "revision": [
+        19
+      ],
+      "descripcion": "Varias respuestas numéricas con peso en una línea.",
+      "gift": "¿Año de nacimiento de Grant?{#=1822:0 =%50%1822:2}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "numerical",
+            "answers": [
+              {
+                "answer": 1822,
+                "tolerance": 0,
+                "fraction": 1
+              },
+              {
+                "answer": 1822,
+                "tolerance": 2,
+                "fraction": 0.5
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "numerica-varias-lineas",
+      "revision": [],
+      "descripcion": "Varias respuestas numéricas, una por línea.",
+      "gift": [
+        "¿Año del descubrimiento de América?{#",
+        "=1492:0",
+        "=%50%1822:2",
+        "}"
+      ],
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "numerical",
+            "answers": [
+              {
+                "answer": 1492,
+                "tolerance": 0,
+                "fraction": 1
+              },
+              {
+                "answer": 1822,
+                "tolerance": 2,
+                "fraction": 0.5
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "numerica-feedback-y-cualquier-otra",
+      "revision": [
+        20
+      ],
+      "descripcion": "Feedback por respuesta y «~#» para cualquier otra respuesta (se guarda como *).",
+      "gift": "¿Año del descubrimiento de América?{#=1492:0#Bien ~#Repasa la fecha}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "numerical",
+            "answers": [
+              {
+                "answer": 1492,
+                "tolerance": 0,
+                "fraction": 1,
+                "feedback": "Bien"
+              },
+              {
+                "answer": "*",
+                "fraction": 0,
+                "feedback": "Repasa la fecha"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "orden-tilde-antes-que-flecha",
+      "revision": [
+        21
+      ],
+      "descripcion": "Con ~ y -> a la vez, Moodle mira antes el ~: opción múltiple.",
+      "gift": "Pregunta rara{=a -> 1 ~b}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "multichoice",
+            "answers": [
+              {
+                "text": "a -> 1",
+                "fraction": 1
+              },
+              {
+                "text": "b",
+                "fraction": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "vf-variantes",
+      "revision": [],
+      "descripcion": "T, TRUE, F, FALSE y con espacios.",
+      "gift": [
+        "A{T}",
+        "",
+        "B{TRUE}",
+        "",
+        "C{F}",
+        "",
+        "D{FALSE}",
+        "",
+        "E{ T }"
+      ],
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "truefalse",
+            "correctanswer": true
+          },
+          {
+            "qtype": "truefalse",
+            "correctanswer": true
+          },
+          {
+            "qtype": "truefalse",
+            "correctanswer": false
+          },
+          {
+            "qtype": "truefalse",
+            "correctanswer": false
+          },
+          {
+            "qtype": "truefalse",
+            "correctanswer": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "vf-minusculas",
+      "revision": [
+        22
+      ],
+      "descripcion": "En minúsculas no es V/F: es una respuesta corta cuya respuesta es «true».",
+      "gift": "La Tierra gira.{true}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "shortanswer",
+            "answers": [
+              {
+                "text": "true",
+                "fraction": 1
+              }
+            ],
+            "warnings": [
+              "tf_lowercase"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "respuesta-corta-sin-igual",
+      "revision": [
+        23
+      ],
+      "descripcion": "Una sola respuesta corta puede ir sin =.",
+      "gift": "¿Cuánto es 2 + 2?{cuatro}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "shortanswer",
+            "answers": [
+              {
+                "text": "cuatro",
+                "fraction": 1,
+                "feedback": ""
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "una-o-varias-correctas",
+      "revision": [
+        24
+      ],
+      "descripcion": "Sin ningún = son casillas (varias respuestas); con algún =, botones (una).",
+      "gift": [
+        "A{~%100%Do ~Re ~Mi}",
+        "",
+        "B{=Do =Re ~Mi}",
+        "",
+        "C{~%50%Do ~%50%Re ~Mi}"
+      ],
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "multichoice",
+            "single": false,
+            "answers": [
+              {
+                "fraction": 1
+              },
+              {
+                "fraction": 0
+              },
+              {
+                "fraction": 0
+              }
+            ]
+          },
+          {
+            "qtype": "multichoice",
+            "single": true,
+            "answers": [
+              {
+                "fraction": 1
+              },
+              {
+                "fraction": 1
+              },
+              {
+                "fraction": 0
+              }
+            ]
+          },
+          {
+            "qtype": "multichoice",
+            "single": false,
+            "answers": [
+              {
+                "fraction": 0.5
+              },
+              {
+                "fraction": 0.5
+              },
+              {
+                "fraction": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "descripcion",
+      "revision": [
+        16
+      ],
+      "descripcion": "Texto sin llaves: descripción.",
+      "gift": "::Intro::Lee el texto y contesta las preguntas siguientes.",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "description",
+            "name": "Intro",
+            "questiontext": "Lee el texto y contesta las preguntas siguientes."
+          }
+        ]
+      }
+    },
+    {
+      "id": "ensayo",
+      "revision": [],
+      "descripcion": "{} vacío: ensayo.",
+      "gift": "::Redacción::Describe una sonata.{}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "essay",
+            "name": "Redacción",
+            "questiontext": "Describe una sonata."
+          }
+        ]
+      }
+    },
+    {
+      "id": "ensayo-con-feedback-general",
+      "revision": [
+        18
+      ],
+      "descripcion": "{####…} es un ensayo con feedback general, no una numérica.",
+      "gift": "Describe una fuga.{####Busca sujeto y respuesta.}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "essay",
+            "generalfeedback": "Busca sujeto y respuesta."
+          }
+        ]
+      }
+    },
+    {
+      "id": "feedback-general-opcion-multiple",
+      "revision": [
+        18
+      ],
+      "descripcion": "Lo que va tras el último #### es feedback general.",
+      "gift": "¿Cuántas notas tiene una tríada?{=3#Bien ~4#No, eso es una cuatríada ####Una tríada tiene fundamental, tercera y quinta.}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "multichoice",
+            "generalfeedback": "Una tríada tiene fundamental, tercera y quinta.",
+            "answers": [
+              {
+                "text": "3",
+                "fraction": 1,
+                "feedback": "Bien"
+              },
+              {
+                "text": "4",
+                "fraction": 0,
+                "feedback": "No, eso es una cuatríada"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "feedback-general-vf",
+      "revision": [
+        11,
+        18
+      ],
+      "descripcion": "V/F: el primer feedback es para quien contesta mal, el segundo para quien acierta; #### es el general.",
+      "gift": "El Do es la tónica de Do mayor.{T#No: es la tónica.#Correcto.####La tónica da nombre a la tonalidad.}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "truefalse",
+            "correctanswer": true,
+            "feedbacktrue": "Correcto.",
+            "feedbackfalse": "No: es la tónica.",
+            "generalfeedback": "La tónica da nombre a la tonalidad."
+          }
+        ]
+      }
+    },
+    {
+      "id": "vf-falso-feedback",
+      "revision": [
+        11
+      ],
+      "descripcion": "Con F, el feedback «mal» va a la respuesta Verdadero.",
+      "gift": "La Tierra es plana.{FALSE#Mal#Bien}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "truefalse",
+            "correctanswer": false,
+            "feedbacktrue": "Mal",
+            "feedbackfalse": "Bien"
+          }
+        ]
+      }
+    },
+    {
+      "id": "respuesta-corta-pesos",
+      "revision": [
+        12
+      ],
+      "descripcion": "Pesos y feedback en respuesta corta.",
+      "gift": "¿Cómo se llama el V grado?{=5 =cinco =%50%quinto#Casi: es el nombre del intervalo}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "shortanswer",
+            "answers": [
+              {
+                "text": "5",
+                "fraction": 1,
+                "feedback": ""
+              },
+              {
+                "text": "cinco",
+                "fraction": 1,
+                "feedback": ""
+              },
+              {
+                "text": "quinto",
+                "fraction": 0.5,
+                "feedback": "Casi: es el nombre del intervalo"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "peso-en-igual",
+      "revision": [],
+      "descripcion": "Tras un = no se lee peso: «=%50%Do» vale 100 % y el texto es «%50%Do».",
+      "gift": "Elige.{=%50%Do ~Re}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "multichoice",
+            "single": true,
+            "answers": [
+              {
+                "text": "%50%Do",
+                "fraction": 1
+              },
+              {
+                "text": "Re",
+                "fraction": 0
+              }
+            ],
+            "warnings": [
+              "weight_after_equals"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "respuesta-vacia",
+      "revision": [],
+      "descripcion": "Una opción vacía se importa pero Moodle la descarta al guardar.",
+      "gift": "Elige.{=a ~ ~b}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "multichoice",
+            "answers": [
+              {
+                "text": "a",
+                "fraction": 1
+              },
+              {
+                "text": "",
+                "fraction": 0
+              },
+              {
+                "text": "b",
+                "fraction": 0
+              }
+            ],
+            "warnings": [
+              "empty_answer"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "pesos-decimales-y-negativos",
+      "revision": [
+        5,
+        13
+      ],
+      "descripcion": "Tres correctas a %33.33333% y una penalización de -100 %.",
+      "gift": "Marca las notas de la tríada de Do.{~%33.33333%Do ~%33.33333%Mi ~%33.33333%Sol ~%-100%Fa}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "multichoice",
+            "single": false,
+            "answers": [
+              {
+                "text": "Do",
+                "fraction": 0.3333333
+              },
+              {
+                "text": "Mi",
+                "fraction": 0.3333333
+              },
+              {
+                "text": "Sol",
+                "fraction": 0.3333333
+              },
+              {
+                "text": "Fa",
+                "fraction": -1
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "peso-decimal-corto-valido",
+      "revision": [
+        5
+      ],
+      "descripcion": "%33.333% entra en la tolerancia (0,00001 en fracción).",
+      "gift": "Elige.{~%33.333%a ~%33.333%b ~%33.333%c}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "multichoice",
+            "single": false,
+            "answers": [
+              {
+                "fraction": 0.3333333
+              },
+              {
+                "fraction": 0.3333333
+              },
+              {
+                "fraction": 0.3333333
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "peso-fuera-de-lista",
+      "revision": [
+        6
+      ],
+      "descripcion": "%35% no está en la lista: Moodle descarta la pregunta y, por defecto, no importa nada.",
+      "gift": "Elige.{~%35%a ~%65%b}",
+      "esperado": {
+        "importacion": {
+          "resultado": "ninguna"
+        },
+        "preguntas": [
+          {
+            "error": "invalidgradequestion"
+          }
+        ]
+      }
+    },
+    {
+      "id": "peso-dos-decimales-no-vale",
+      "revision": [
+        6
+      ],
+      "descripcion": "%33.33% se queda fuera de la tolerancia.",
+      "gift": "Elige.{~%33.33%a ~%33.33%b ~%33.33%c}",
+      "esperado": {
+        "importacion": {
+          "resultado": "ninguna"
+        },
+        "preguntas": [
+          {
+            "error": "invalidgradequestion"
+          }
+        ]
+      }
+    },
+    {
+      "id": "peso-mayor-que-100",
+      "revision": [
+        6
+      ],
+      "descripcion": "%150% no existe.",
+      "gift": "Elige.{=a ~%150%b}",
+      "esperado": {
+        "importacion": {
+          "resultado": "ninguna"
+        },
+        "preguntas": [
+          {
+            "error": "invalidgradequestion"
+          }
+        ]
+      }
+    },
+    {
+      "id": "respuesta-corta-sin-100",
+      "revision": [
+        7
+      ],
+      "descripcion": "Respuesta corta sin ninguna al 100 %: error al guardar; la importación se detiene ahí.",
+      "gift": [
+        "Uno{=a ~b}",
+        "",
+        "Dos{=%50%casi}",
+        "",
+        "Tres{T}"
+      ],
+      "esperado": {
+        "importacion": {
+          "resultado": "parcial",
+          "importadas": 1
+        },
+        "preguntas": [
+          {
+            "qtype": "multichoice"
+          },
+          {
+            "qtype": "shortanswer",
+            "error": "fractionsnomax"
+          },
+          {
+            "qtype": "truefalse"
+          }
+        ]
+      }
+    },
+    {
+      "id": "opcion-multiple-suma-mal",
+      "revision": [
+        8
+      ],
+      "descripcion": "Casillas cuyas positivas no suman 100 %: se importa, pero nadie saca la nota máxima.",
+      "gift": "Elige.{~%50%a ~b ~c}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "multichoice",
+            "single": false,
+            "warnings": [
+              "mc_sum_not_100"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "opcion-multiple-sin-correcta",
+      "revision": [
+        8
+      ],
+      "descripcion": "Solo ~ y sin pesos: casillas que no puntúan nunca.",
+      "gift": "Elige.{~a ~b ~c}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "multichoice",
+            "single": false,
+            "warnings": [
+              "mc_sum_not_100"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "llave-sin-cerrar",
+      "revision": [
+        9
+      ],
+      "descripcion": "Una { sin cerrar es un error (braceerror) y, por defecto, no se importa nada.",
+      "gift": [
+        "Pregunta rota {=a ~b",
+        "",
+        "Bien{T}"
+      ],
+      "esperado": {
+        "importacion": {
+          "resultado": "ninguna"
+        },
+        "preguntas": [
+          {
+            "error": "braceerror"
+          },
+          {
+            "qtype": "truefalse"
+          }
+        ]
+      }
+    },
+    {
+      "id": "solo-llave-de-cierre",
+      "revision": [
+        9
+      ],
+      "descripcion": "Una } sin { también es braceerror.",
+      "gift": "Texto } suelto",
+      "esperado": {
+        "importacion": {
+          "resultado": "ninguna"
+        },
+        "preguntas": [
+          {
+            "error": "braceerror"
+          }
+        ]
+      }
+    },
+    {
+      "id": "opcion-multiple-una-opcion",
+      "revision": [],
+      "descripcion": "Opción múltiple con una sola opción: importminerror.",
+      "gift": "Elige.{~a}",
+      "esperado": {
+        "importacion": {
+          "resultado": "ninguna"
+        },
+        "preguntas": [
+          {
+            "error": "importminerror"
+          }
+        ]
+      }
+    },
+    {
+      "id": "emparejamiento-un-par",
+      "revision": [],
+      "descripcion": "Un solo par: importminerror.",
+      "gift": "Relaciona.{=a -> 1}",
+      "esperado": {
+        "importacion": {
+          "resultado": "ninguna"
+        },
+        "preguntas": [
+          {
+            "error": "importminerror"
+          }
+        ]
+      }
+    },
+    {
+      "id": "emparejamiento-sin-flecha",
+      "revision": [],
+      "descripcion": "Una parte sin -> en un emparejamiento: giftmatchingformat.",
+      "gift": "Relaciona.{=a -> 1 =b =c -> 3}",
+      "esperado": {
+        "importacion": {
+          "resultado": "ninguna"
+        },
+        "preguntas": [
+          {
+            "error": "giftmatchingformat"
+          }
+        ]
+      }
+    },
+    {
+      "id": "emparejamiento-dos-pares",
+      "revision": [
+        35
+      ],
+      "descripcion": "Dos pares se importan, pero el editor de Moodle no deja guardarla sin un tercero.",
+      "gift": "Relaciona.{=a -> 1 =b -> 2}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "match",
+            "warnings": [
+              "match_less_3"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "emparejamiento-respuesta-vacia",
+      "revision": [],
+      "descripcion": "Una subpregunta sin respuesta: aviso que detiene la importación tras esa pregunta. Con 3 preguntas y 2 respuestas, además, el editor de Moodle no deja guardarla.",
+      "gift": [
+        "Relaciona.{=a -> 1 =b -> 2 =c -> }",
+        "",
+        "Otra{T}"
+      ],
+      "esperado": {
+        "importacion": {
+          "resultado": "parcial",
+          "importadas": 1
+        },
+        "preguntas": [
+          {
+            "qtype": "match",
+            "warnings": [
+              "nomatchinganswer",
+              "match_less_3"
+            ]
+          },
+          {
+            "qtype": "truefalse"
+          }
+        ]
+      }
+    },
+    {
+      "id": "numerica-no-numero",
+      "revision": [],
+      "descripcion": "Un valor no numérico se guarda como * y acepta cualquier respuesta (fallo del importador).",
+      "gift": "¿Cuántos?{#abc}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "numerical",
+            "answers": [
+              {
+                "answer": "*",
+                "fraction": 1
+              }
+            ],
+            "warnings": [
+              "numerical_any"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "numerica-tolerancia-no-numero",
+      "revision": [],
+      "descripcion": "Una tolerancia no numérica: errornotnumbers.",
+      "gift": "¿Cuántos?{#5:abc}",
+      "esperado": {
+        "importacion": {
+          "resultado": "ninguna"
+        },
+        "preguntas": [
+          {
+            "error": "errornotnumbers"
+          }
+        ]
+      }
+    },
+    {
+      "id": "numerica-vacia",
+      "revision": [],
+      "descripcion": "{#} sin respuestas: giftnonumericalanswers.",
+      "gift": "¿Cuántos?{#}",
+      "esperado": {
+        "importacion": {
+          "resultado": "ninguna"
+        },
+        "preguntas": [
+          {
+            "error": "giftnonumericalanswers"
+          }
+        ]
+      }
+    },
+    {
+      "id": "titulo-sin-cerrar",
+      "revision": [],
+      "descripcion": "«::» sin cierre: Moodle quita los dos puntos iniciales y pone el nombre él mismo.",
+      "gift": "::Sin cierre ¿Qué?{T}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "truefalse",
+            "questiontext": "Sin cierre ¿Qué?",
+            "warnings": [
+              "title_unclosed"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "sin-titulo",
+      "revision": [
+        34
+      ],
+      "descripcion": "Sin título, Moodle lo genera a partir del texto.",
+      "gift": "¿2 + 2?{=4 ~5}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "multichoice",
+            "name": "¿2 + 2?",
+            "questiontext": "¿2 + 2?"
+          }
+        ]
+      }
+    },
+    {
+      "id": "categoria-comentarios-id-etiquetas",
+      "revision": [
+        14
+      ],
+      "descripcion": "$CATEGORY y comentarios con [id:] y [tag:].",
+      "gift": [
+        "// Banco de armonía",
+        "$CATEGORY: $course$/top/Armonía 1º",
+        "",
+        "// [id:ARM-001] [tag:armonia] [tag:1º EEPP]",
+        "::Dominante::¿Qué grado es la dominante?{=V ~IV}"
+      ],
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "category",
+            "category": "$course$/top/Armonía 1º"
+          },
+          {
+            "qtype": "multichoice",
+            "name": "Dominante",
+            "idnumber": "ARM-001",
+            "tags": [
+              "armonia",
+              "1º EEPP"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "comentario-sin-linea-en-blanco",
+      "revision": [
+        25
+      ],
+      "descripcion": "Un comentario no separa preguntas: sin línea en blanco, las dos forman un solo bloque.",
+      "gift": [
+        "::P1::Uno{T}",
+        "// comentario",
+        "::P2::Dos{F}"
+      ],
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "truefalse",
+            "name": "P1",
+            "correctanswer": true,
+            "questiontext": "Uno\n \n::P2::Dos{F}",
+            "warnings": [
+              "extra_answer_block"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "fin-de-linea-crlf",
+      "revision": [
+        36
+      ],
+      "descripcion": "Archivos con fin de línea de Windows.",
+      "gift": "::A::Uno{T}\r\n\r\n::B::Dos{F}\r\n",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "truefalse",
+            "name": "A"
+          },
+          {
+            "qtype": "truefalse",
+            "name": "B"
+          }
+        ]
+      }
+    },
+    {
+      "id": "formato-html",
+      "revision": [
+        31
+      ],
+      "descripcion": "[html] fija el formato; el texto se guarda sin la marca.",
+      "gift": "[html]<p>¿Qué es <b>una cadencia</b>?</p>{=Un reposo ~Un acorde}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "multichoice",
+            "questiontextformat": "html",
+            "questiontext": "<p>¿Qué es <b>una cadencia</b>?</p>"
+          }
+        ]
+      }
+    },
+    {
+      "id": "formato-desconocido",
+      "revision": [
+        31
+      ],
+      "descripcion": "Una marca desconocida se queda en el texto.",
+      "gift": "[foo]Texto{T}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "truefalse",
+            "questiontextformat": "moodle",
+            "questiontext": "[foo]Texto"
+          }
+        ]
+      }
+    },
+    {
+      "id": "bilingue-escapado",
+      "revision": [],
+      "descripcion": "La forma que genera la skill: mlang escapado en enunciado y opciones.",
+      "gift": "::Cadencia::[html]\\{mlang es\\}¿Qué es una cadencia?\\{mlang\\}\\{mlang ca_valencia\\}Què és una cadència?\\{mlang\\}{=\\{mlang es\\}Un reposo\\{mlang\\}\\{mlang ca_valencia\\}Un repòs\\{mlang\\} ~\\{mlang es\\}Un acorde\\{mlang\\}\\{mlang ca_valencia\\}Un acord\\{mlang\\}}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "multichoice",
+            "name": "Cadencia",
+            "questiontextformat": "html",
+            "questiontext": "{mlang es}¿Qué es una cadencia?{mlang}{mlang ca_valencia}Què és una cadència?{mlang}",
+            "answers": [
+              {
+                "text": "{mlang es}Un reposo{mlang}{mlang ca_valencia}Un repòs{mlang}",
+                "fraction": 1
+              },
+              {
+                "text": "{mlang es}Un acorde{mlang}{mlang ca_valencia}Un acord{mlang}",
+                "fraction": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "mlang-sin-escapar",
+      "revision": [
+        26
+      ],
+      "descripcion": "{mlang} sin escapar: la primera llave abre las respuestas y la pregunta sale rota.",
+      "gift": "{mlang es}Hola{mlang}{mlang en}Hello{mlang} ¿Qué tal?{=bien ~mal}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "shortanswer",
+            "questiontext": "Hola{mlang}{mlang en}Hello{mlang} ¿Qué tal?{=bien ~mal}",
+            "answers": [
+              {
+                "text": "mlang es",
+                "fraction": 1
+              }
+            ],
+            "warnings": [
+              "mlang_unescaped",
+              "extra_answer_block",
+              "mlang_unbalanced"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "mlang-en-respuesta-corta",
+      "revision": [
+        10
+      ],
+      "descripcion": "Las respuestas aceptadas se comparan literalmente: con marcas mlang nadie acierta.",
+      "gift": "\\{mlang es\\}¿Capital de España?\\{mlang\\}\\{mlang en\\}Capital of Spain?\\{mlang\\}{=\\{mlang es\\}Madrid\\{mlang\\}\\{mlang en\\}Madrid\\{mlang\\}}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "shortanswer",
+            "answers": [
+              {
+                "text": "{mlang es}Madrid{mlang}{mlang en}Madrid{mlang}",
+                "fraction": 1
+              }
+            ],
+            "warnings": [
+              "mlang_in_shortanswer"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "mlang-incompleto",
+      "revision": [],
+      "descripcion": "Un texto con mlang al que le falta un idioma que sí usa el resto del archivo.",
+      "gift": [
+        "\\{mlang es\\}Uno\\{mlang\\}\\{mlang ca_valencia\\}U\\{mlang\\}{=\\{mlang es\\}Sí\\{mlang\\} ~No}",
+        "",
+        "\\{mlang es\\}Dos\\{mlang\\}{T}"
+      ],
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "multichoice",
+            "warnings": [
+              "mlang_incomplete"
+            ]
+          },
+          {
+            "qtype": "truefalse",
+            "warnings": [
+              "mlang_incomplete"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "numerica-cero",
+      "revision": [],
+      "descripcion": "Rareza del importador: en {#0} el «0» se toma por vacío (empty() de PHP) y la pregunta se queda sin respuestas. Hay que escribir {#=0}.",
+      "gift": "¿Cuántos?{#0}",
+      "esperado": {
+        "importacion": {
+          "resultado": "ninguna"
+        },
+        "preguntas": [
+          {
+            "error": "giftnonumericalanswers"
+          }
+        ]
+      }
+    },
+    {
+      "id": "numerica-cero-con-igual",
+      "revision": [],
+      "descripcion": "{#=0} sí funciona.",
+      "gift": "¿Cuántos?{#=0}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "numerical",
+            "answers": [
+              {
+                "answer": 0,
+                "tolerance": 0,
+                "fraction": 1
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "respuesta-corta-cero",
+      "revision": [],
+      "descripcion": "Lo mismo en respuesta corta: {0} se queda sin respuestas (importminerror); {=0} funciona.",
+      "gift": [
+        "¿Cuántos?{0}",
+        "",
+        "¿Cuántos?{=0}"
+      ],
+      "esperado": {
+        "importacion": {
+          "resultado": "ninguna"
+        },
+        "preguntas": [
+          {
+            "error": "importminerror"
+          },
+          {
+            "qtype": "shortanswer",
+            "answers": [
+              {
+                "text": "0",
+                "fraction": 1
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "numerica-rango-coma",
+      "revision": [],
+      "descripcion": "Rango con coma decimal: PHP 8 suma solo la parte numérica inicial (1 y 2) e importa 1,5 ± 0,5, con un aviso en el registro.",
+      "gift": "¿Cuánto?{#1,5..2,5}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "numerical",
+            "answers": [
+              {
+                "answer": 1.5,
+                "tolerance": 0.5,
+                "fraction": 1
+              }
+            ],
+            "warnings": [
+              "numerical_partial"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "titulo-con-html",
+      "revision": [],
+      "descripcion": "clean_param(PARAM_TEXT) quita las etiquetas del nombre.",
+      "gift": "::<b>Hola</b>::Q{T}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "truefalse",
+            "name": "Hola"
+          }
+        ]
+      }
+    },
+    {
+      "id": "idnumber-repetido",
+      "revision": [],
+      "descripcion": "Dos preguntas con el mismo [id:] en la misma categoría: Moodle se lo quita a la segunda.",
+      "gift": [
+        "// [id:x]",
+        "Uno{T}",
+        "",
+        "// [id:x]",
+        "Dos{F}"
+      ],
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "truefalse",
+            "idnumber": "x"
+          },
+          {
+            "qtype": "truefalse",
+            "idnumber": "x",
+            "warnings": [
+              "idnumber_duplicate"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "fin-de-linea-cr",
+      "revision": [],
+      "descripcion": "Archivos con fin de línea solo CR (Mac antiguo): Moodle los parte por CR.",
+      "gift": "Q1{T}\r\rQ2{F}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "truefalse",
+            "correctanswer": true
+          },
+          {
+            "qtype": "truefalse",
+            "correctanswer": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "sin-preguntas",
+      "revision": [],
+      "descripcion": "Un archivo solo con comentarios: Moodle da el error noquestionsinfile.",
+      "gift": "// solo un comentario",
+      "esperado": {
+        "importacion": {
+          "resultado": "ninguna"
+        },
+        "preguntas": []
+      }
+    },
+    {
+      "id": "una-respuesta-todas-al-100",
+      "revision": [],
+      "descripcion": "Opción múltiple de una respuesta con todas las opciones al 100 % (al reescribirla no puede quedar sin ~, o pasaría a respuesta corta).",
+      "gift": "Q{=a ~%100%b}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "multichoice",
+            "single": true,
+            "answers": [
+              {
+                "text": "a",
+                "fraction": 1
+              },
+              {
+                "text": "b",
+                "fraction": 1
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "respuesta-corta-con-flecha",
+      "revision": [],
+      "descripcion": "Respuesta corta sin = cuya respuesta lleva ->: con = delante sería un emparejamiento.",
+      "gift": "Flecha{a->b}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "shortanswer",
+            "answers": [
+              {
+                "text": "a->b",
+                "fraction": 1
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "html-sin-texto-antes-del-hueco",
+      "revision": [],
+      "descripcion": "La marca [html] se conserva aunque no haya texto antes del hueco.",
+      "gift": "[html]{~a =b} despues",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "multichoice",
+            "questiontextformat": "html",
+            "questiontext": "_____ despues"
+          }
+        ]
+      }
+    },
+    {
+      "id": "html-enunciado-vacio",
+      "revision": [],
+      "descripcion": "[html] con el enunciado vacío.",
+      "gift": "[html]{T}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "truefalse",
+            "questiontextformat": "html",
+            "questiontext": ""
+          }
+        ]
+      }
+    },
+    {
+      "id": "texto-que-empieza-por-barras",
+      "revision": [],
+      "descripcion": "Título sin cerrar y texto que empieza por //: al reescribirlo no puede quedar como comentario.",
+      "gift": "::// hola{T}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "truefalse",
+            "questiontext": "// hola",
+            "warnings": [
+              "title_unclosed"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "hueco-seguido-de-salto",
+      "revision": [],
+      "descripcion": "Hueco seguido solo de \\n: Moodle lo trata como hueco (el texto no acaba en }).",
+      "gift": "Q {=a}\\n",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "shortanswer",
+            "questiontext": "Q _____"
+          }
+        ]
+      }
+    },
+    {
+      "id": "placeholder-literal-de-moodle",
+      "revision": [],
+      "descripcion": "Moodle usa &&058; y compañía como marcadores internos: si el texto los trae, salen convertidos.",
+      "gift": "Hora 10&&058;30{T}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "truefalse",
+            "questiontext": "Hora 10:30"
+          }
+        ]
+      }
+    },
+    {
+      "id": "categoria-sin-linea-en-blanco",
+      "revision": [],
+      "descripcion": "$CATEGORY sin línea en blanco detrás: la pregunta pasa a formar parte del nombre de la categoría y no se importa.",
+      "gift": "$CATEGORY: A/B\n::P::¿x? {=a ~b}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa",
+          "importadas": 0
+        },
+        "preguntas": [
+          {
+            "qtype": "category",
+            "category": "A/B\n::P::¿x? {=a ~b}",
+            "warnings": [
+              "category_swallows"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "mlang-sin-cierre",
+      "revision": [],
+      "descripcion": "Un \\{mlang es\\} sin su cierre: el filtro no lo reconoce o se come el texto siguiente.",
+      "gift": "::Mlang cojo::\\{mlang es\\}Hola {=a ~b}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "multichoice",
+            "questiontext": "{mlang es}Hola",
+            "warnings": [
+              "mlang_unbalanced"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "numerica-intervalo-al-reves",
+      "revision": [],
+      "descripcion": "{#8..6}: Moodle guarda 7 con tolerancia -1 y ninguna respuesta puede acertar.",
+      "gift": "¿Entre qué valores? {#8..6}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "numerical",
+            "answers": [
+              {
+                "answer": 7,
+                "tolerance": -1,
+                "fraction": 1
+              }
+            ],
+            "warnings": [
+              "numerical_negative_tolerance"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "respuesta-corta-comodin",
+      "revision": [],
+      "descripcion": "Una respuesta corta que es solo * acepta cualquier texto.",
+      "gift": "¿Algo? {=*}",
+      "esperado": {
+        "importacion": {
+          "resultado": "completa"
+        },
+        "preguntas": [
+          {
+            "qtype": "shortanswer",
+            "answers": [
+              {
+                "text": "*",
+                "fraction": 1
+              }
+            ],
+            "warnings": [
+              "shortanswer_wildcard"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "mlang": [
+    {
+      "id": "m2-basico-es",
+      "revision": [],
+      "modo": "multilang2",
+      "idioma": "es",
+      "texto": "{mlang es}Hola{mlang}{mlang en}Hello{mlang}",
+      "resultado": "Hola"
+    },
+    {
+      "id": "m2-basico-en",
+      "revision": [],
+      "modo": "multilang2",
+      "idioma": "en",
+      "texto": "{mlang es}Hola{mlang}{mlang en}Hello{mlang}",
+      "resultado": "Hello"
+    },
+    {
+      "id": "m2-sin-coincidencia",
+      "revision": [
+        28
+      ],
+      "modo": "multilang2",
+      "idioma": "fr",
+      "texto": "{mlang es}Hola{mlang}{mlang en}Hello{mlang}",
+      "resultado": ""
+    },
+    {
+      "id": "m2-lista-valenciano",
+      "revision": [
+        27
+      ],
+      "modo": "multilang2",
+      "idioma": "ca_valencia",
+      "texto": "{mlang es}Hola{mlang}{mlang ca,ca_valencia}Bon dia{mlang}",
+      "resultado": "Bon dia"
+    },
+    {
+      "id": "m2-lista-catalan",
+      "revision": [
+        27
+      ],
+      "modo": "multilang2",
+      "idioma": "ca",
+      "texto": "{mlang es}Hola{mlang}{mlang ca,ca_valencia}Bon dia{mlang}",
+      "resultado": "Bon dia"
+    },
+    {
+      "id": "m2-valenciano-no-sirve-a-ca",
+      "revision": [
+        27
+      ],
+      "modo": "multilang2",
+      "idioma": "ca",
+      "texto": "{mlang es}Hola{mlang}{mlang ca_valencia}Bon dia{mlang}",
+      "resultado": ""
+    },
+    {
+      "id": "m2-padre",
+      "revision": [
+        27
+      ],
+      "modo": "multilang2",
+      "idioma": "ca_valencia",
+      "texto": "{mlang es}Hola{mlang}{mlang ca}Bon dia{mlang}",
+      "resultado": "Bon dia"
+    },
+    {
+      "id": "m2-other-reserva",
+      "revision": [
+        27
+      ],
+      "modo": "multilang2",
+      "idioma": "en",
+      "texto": "{mlang es}Hola{mlang}{mlang other}Hello{mlang}",
+      "resultado": "Hello"
+    },
+    {
+      "id": "m2-other-solo-si-nada-coincide",
+      "revision": [
+        27
+      ],
+      "modo": "multilang2",
+      "idioma": "es",
+      "texto": "{mlang es}Hola{mlang}{mlang other}Hello{mlang}",
+      "resultado": "Hola"
+    },
+    {
+      "id": "m2-espacios-y-mayusculas",
+      "revision": [
+        27
+      ],
+      "modo": "multilang2",
+      "idioma": "en",
+      "texto": "{ mlang ES , EN }Hola{ mlang }",
+      "resultado": "Hola"
+    },
+    {
+      "id": "m2-guion",
+      "revision": [
+        27
+      ],
+      "modo": "multilang2",
+      "idioma": "es_mx",
+      "texto": "{mlang es-MX}Qué onda{mlang}",
+      "resultado": "Qué onda"
+    },
+    {
+      "id": "m2-texto-fuera",
+      "revision": [],
+      "modo": "multilang2",
+      "idioma": "en",
+      "texto": "Nota: {mlang es}uno{mlang}{mlang en}one{mlang}",
+      "resultado": "Nota: one"
+    },
+    {
+      "id": "m2-dos-grupos",
+      "revision": [
+        30
+      ],
+      "modo": "multilang2",
+      "idioma": "en",
+      "texto": "{mlang es}A{mlang}{mlang en}B{mlang}<img src=\"x.png\">{mlang es}C{mlang}{mlang en}D{mlang}",
+      "resultado": "B<img src=\"x.png\">D"
+    },
+    {
+      "id": "m2-ignora-span",
+      "revision": [
+        29
+      ],
+      "modo": "multilang2",
+      "idioma": "en",
+      "texto": "<span lang=\"es\" class=\"multilang\">Hola</span><span lang=\"en\" class=\"multilang\">Hello</span>",
+      "resultado": "<span lang=\"es\" class=\"multilang\">Hola</span><span lang=\"en\" class=\"multilang\">Hello</span>"
+    },
+    {
+      "id": "nucleo-basico",
+      "revision": [
+        29
+      ],
+      "modo": "nucleo",
+      "idioma": "es",
+      "texto": "<span lang=\"es\" class=\"multilang\">Hola</span><span lang=\"en\" class=\"multilang\">Hello</span>",
+      "resultado": "Hola"
+    },
+    {
+      "id": "nucleo-reserva-en",
+      "revision": [
+        28
+      ],
+      "modo": "nucleo",
+      "idioma": "fr",
+      "texto": "<span lang=\"es\" class=\"multilang\">Hola</span><span lang=\"en\" class=\"multilang\">Hello</span>",
+      "resultado": "Hello"
+    },
+    {
+      "id": "nucleo-reserva-primero",
+      "revision": [
+        28
+      ],
+      "modo": "nucleo",
+      "idioma": "fr",
+      "texto": "<span lang=\"es\" class=\"multilang\">Hola</span> <span lang=\"ca_valencia\" class=\"multilang\">Bon dia</span>",
+      "resultado": "Hola"
+    },
+    {
+      "id": "nucleo-padre",
+      "revision": [
+        29
+      ],
+      "modo": "nucleo",
+      "idioma": "ca_valencia",
+      "texto": "<span lang=\"es\" class=\"multilang\">Hola</span><span lang=\"ca\" class=\"multilang\">Bon dia</span>",
+      "resultado": "Bon dia"
+    },
+    {
+      "id": "nucleo-atributos-al-reves",
+      "revision": [
+        29
+      ],
+      "modo": "nucleo",
+      "idioma": "en",
+      "texto": "<span class=\"multilang\" lang=\"es\">Hola</span><span class=\"multilang\" lang=\"en\">Hello</span>",
+      "resultado": "Hello"
+    },
+    {
+      "id": "nucleo-un-solo-span",
+      "revision": [
+        29
+      ],
+      "modo": "nucleo",
+      "idioma": "en",
+      "texto": "<span lang=\"es\" class=\"multilang\">Hola</span>",
+      "resultado": "<span lang=\"es\" class=\"multilang\">Hola</span>"
+    },
+    {
+      "id": "nucleo-atributo-de-mas",
+      "revision": [
+        29
+      ],
+      "modo": "nucleo",
+      "idioma": "en",
+      "texto": "<span lang=\"es\" class=\"multilang\" style=\"color:red\">Hola</span><span lang=\"en\" class=\"multilang\">Hello</span>",
+      "resultado": "<span lang=\"es\" class=\"multilang\" style=\"color:red\">Hola</span><span lang=\"en\" class=\"multilang\">Hello</span>"
+    },
+    {
+      "id": "nucleo-ignora-mlang",
+      "revision": [],
+      "modo": "nucleo",
+      "idioma": "en",
+      "texto": "{mlang es}Hola{mlang}{mlang en}Hello{mlang}",
+      "resultado": "{mlang es}Hola{mlang}{mlang en}Hello{mlang}"
+    },
+    {
+      "id": "m2-espacio-duro",
+      "revision": [],
+      "modo": "multilang2",
+      "idioma": "es",
+      "texto": "{mlang es}hola{mlang}{mlang en}hi{mlang}",
+      "resultado": "{mlang es}hola{mlang}"
+    },
+    {
+      "id": "nucleo-espacio-duro",
+      "revision": [],
+      "modo": "nucleo",
+      "idioma": "en",
+      "texto": "<span lang=\"es\" class=\"multilang\">Hola</span> <span lang=\"en\" class=\"multilang\">Hello</span>",
+      "resultado": "<span lang=\"es\" class=\"multilang\">Hola</span> <span lang=\"en\" class=\"multilang\">Hello</span>"
+    }
+  ],
+  "edicion_mlang": [
+    {
+      "id": "reemplaza-idioma",
+      "revision": [],
+      "modo": "multilang2",
+      "idioma": "en",
+      "texto": "{mlang es}Hola{mlang}{mlang en}Hello{mlang}",
+      "nuevo": "Hi",
+      "resultado": "{mlang es}Hola{mlang}{mlang en}Hi{mlang}"
+    },
+    {
+      "id": "sin-mlang-no-envuelve",
+      "revision": [
+        15
+      ],
+      "modo": "multilang2",
+      "idioma": "es",
+      "texto": "Hola",
+      "nuevo": "Adiós",
+      "resultado": "Adiós"
+    },
+    {
+      "id": "anade-idioma-que-falta",
+      "revision": [],
+      "modo": "multilang2",
+      "idioma": "en",
+      "texto": "{mlang es}Hola{mlang}",
+      "nuevo": "Hello",
+      "resultado": "{mlang es}Hola{mlang}{mlang en}Hello{mlang}"
+    },
+    {
+      "id": "edita-bloque-con-lista",
+      "revision": [
+        27
+      ],
+      "modo": "multilang2",
+      "idioma": "ca_valencia",
+      "texto": "{mlang es}Hola{mlang}{mlang ca,ca_valencia}Bon dia{mlang}",
+      "nuevo": "Bona vesprada",
+      "resultado": "{mlang es}Hola{mlang}{mlang ca,ca_valencia}Bona vesprada{mlang}"
+    },
+    {
+      "id": "dos-grupos-no-por-idioma",
+      "revision": [
+        30
+      ],
+      "modo": "multilang2",
+      "idioma": "en",
+      "texto": "{mlang es}A{mlang}{mlang en}B{mlang} x {mlang es}C{mlang}{mlang en}D{mlang}",
+      "nuevo": null,
+      "resultado": null
+    },
+    {
+      "id": "texto-fuera-no-por-idioma",
+      "revision": [
+        30
+      ],
+      "modo": "multilang2",
+      "idioma": "en",
+      "texto": "Nota: {mlang es}uno{mlang}{mlang en}one{mlang}",
+      "nuevo": null,
+      "resultado": null
+    },
+    {
+      "id": "nucleo-reemplaza",
+      "revision": [
+        29
+      ],
+      "modo": "nucleo",
+      "idioma": "en",
+      "texto": "<span lang=\"es\" class=\"multilang\">Hola</span><span lang=\"en\" class=\"multilang\">Hello</span>",
+      "nuevo": "Hi",
+      "resultado": "<span lang=\"es\" class=\"multilang\">Hola</span><span lang=\"en\" class=\"multilang\">Hi</span>"
+    },
+    {
+      "id": "nucleo-anade",
+      "revision": [
+        29
+      ],
+      "modo": "nucleo",
+      "idioma": "ca_valencia",
+      "texto": "<span lang=\"es\" class=\"multilang\">Hola</span><span lang=\"en\" class=\"multilang\">Hello</span>",
+      "nuevo": "Hola",
+      "resultado": "<span lang=\"es\" class=\"multilang\">Hola</span><span lang=\"en\" class=\"multilang\">Hello</span><span lang=\"ca_valencia\" class=\"multilang\">Hola</span>"
+    }
+  ],
+  "url": [
+    {
+      "id": "python-zlib",
+      "fragmento": "eJyzsvLIz0m0sjq03600LzkzPy9RIaY6NycxL10htTimtvjwWig3pta-OqSWCwDQkhMv",
+      "gift": "::Hola::¿Funciona \\{mlang es\\}sí\\{mlang\\}?{T}\n"
+    }
+  ]
+}
